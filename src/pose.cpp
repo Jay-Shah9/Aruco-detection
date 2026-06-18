@@ -3,6 +3,11 @@
 #include <iostream>
 #include <cmath>
 
+// Convert radians to degrees
+double toDeg(double rad) {
+    return rad * 180.0 / CV_PI;
+}
+
 int main() {
     // Load calibration
     cv::Mat cameraMatrix, distCoeffs;
@@ -30,7 +35,6 @@ int main() {
     // Marker side length in meters — MEASURE YOUR PRINTED MARKER
     float markerLength = 0.05f; // 5 cm
 
-    // Define the 3D points of the marker corners
     std::vector<cv::Point3f> objPoints = {
         {-markerLength / 2,  markerLength / 2, 0},
         { markerLength / 2,  markerLength / 2, 0},
@@ -56,31 +60,52 @@ int main() {
 
             for (size_t i = 0; i < ids.size(); i++) {
                 cv::Vec3d rvec, tvec;
-
-                // Solve for pose
                 cv::solvePnP(objPoints, corners[i], cameraMatrix, distCoeffs, rvec, tvec);
 
-                // Draw 3D axis on the marker
+                // Draw 3D axis
                 cv::drawFrameAxes(frame, cameraMatrix, distCoeffs, rvec, tvec, markerLength * 0.5f);
 
-                // Calculate distance
+                // Convert rotation vector to rotation matrix
+                cv::Mat rotMatrix;
+                cv::Rodrigues(rvec, rotMatrix);
+
+                // Extract Euler angles (roll, pitch, yaw) from rotation matrix
+                double roll  = toDeg(atan2(rotMatrix.at<double>(2, 1), rotMatrix.at<double>(2, 2)));
+                double pitch = toDeg(atan2(-rotMatrix.at<double>(2, 0),
+                               sqrt(pow(rotMatrix.at<double>(2, 1), 2) +
+                                    pow(rotMatrix.at<double>(2, 2), 2))));
+                double yaw   = toDeg(atan2(rotMatrix.at<double>(1, 0), rotMatrix.at<double>(0, 0)));
+
+                // Distance
                 double distance = cv::norm(tvec);
 
-                // Display info on screen
+                // Get center for text placement
                 cv::Point2f center(0, 0);
                 for (auto& corner : corners[i]) center += corner;
                 center /= 4.0f;
 
-                std::string distText = "ID:" + std::to_string(ids[i]) +
-                                       " D:" + std::to_string(distance).substr(0, 4) + "m";
-                cv::putText(frame, distText, cv::Point(center.x - 40, center.y - 20),
-                            cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 255), 2);
+                // Display on screen
+                std::string line1 = "ID:" + std::to_string(ids[i]) +
+                                    " D:" + std::to_string(distance).substr(0, 4) + "m";
+                std::string line2 = "R:" + std::to_string((int)roll) +
+                                    " P:" + std::to_string((int)pitch) +
+                                    " Y:" + std::to_string((int)yaw);
 
+                cv::putText(frame, line1, cv::Point(center.x - 60, center.y - 30),
+                            cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 255, 255), 2);
+                cv::putText(frame, line2, cv::Point(center.x - 60, center.y - 10),
+                            cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255, 255, 0), 2);
+
+                // Print to console
                 std::cout << "Marker " << ids[i]
-                          << " | X:" << tvec[0]
+                          << " | Pos X:" << tvec[0]
                           << " Y:" << tvec[1]
                           << " Z:" << tvec[2]
-                          << " | Distance: " << distance << "m" << std::endl;
+                          << " | Dist: " << distance << "m"
+                          << " | Roll:" << (int)roll
+                          << " Pitch:" << (int)pitch
+                          << " Yaw:" << (int)yaw
+                          << std::endl;
             }
         }
 
